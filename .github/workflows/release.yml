@@ -1,0 +1,59 @@
+name: Publish Windows release assets
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Get the pinned Windows C compiler
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'llvm-mingw-20261215-ucrt-x86_64'
+          $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
+          curl.exe --fail --location --retry 3 --output $archive "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$name.zip"
+          if ($LASTEXITCODE) { throw 'Compiler download failed' }
+          if ((Get-FileHash $archive).Hash -ne '3A8A99A53BA23F48E8F9C41214E3170A97AEB1B0B7D9DD2EB4E2C514669A2797') {
+            throw 'Unexpected LLVM-MinGW checksum'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          "RADIO_COMPILER_BIN=$(Join-Path $env:RUNNER_TEMP "$name/bin")" >> $env:GITHUB_ENV
+      - name: Build the radio and test the installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustup default stable-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'Rust setup failed' }
+          cargo test --locked --release
+          if ($LASTEXITCODE) { throw 'Radio tests failed' }
+          ./installer/build.ps1 -CompilerBin $env:RADIO_COMPILER_BIN -Test
+      - name: Package the manual distribution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'radio-manual'
+          New-Item -ItemType Directory -Force "$stage/mods/RadioIranFM/music","$stage/source" | Out-Null
+          Copy-Item target/release/radio_iran_fm.dll "$stage/mods/RadioIranFM.asi"
+          Copy-Item README.fa.md "$stage/راهنمای نصب.md"
+          Copy-Item Cargo.toml,Cargo.lock,LICENSE,README.md,README.fa.md "$stage/source"
+          Copy-Item src,installer "$stage/source" -Recurse
+          'فایل‌های MP3 را در همین پوشه بریز.' | Set-Content "$stage/mods/RadioIranFM/music/MP3.txt" -Encoding utf8
+          Compress-Archive -Path "$stage/*" -DestinationPath dist/Radio-Iran-FM-0.1.0.zip
+      - name: Attach both files to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RADIO_RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload $env:RADIO_RELEASE_TAG dist/Radio-Iran-FM-Setup-0.1.0.exe dist/Radio-Iran-FM-0.1.0.zip --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE) { throw 'Release asset upload failed' }
