@@ -9,6 +9,8 @@
 #define TRACK_FOLDER 305
 #define TRACK_REPLACE 306
 #define TRACK_STATUS 307
+#define TRACK_LIST_LABEL 308
+#define TRACK_TITLE_LABEL 309
 
 typedef struct {
     Target target;
@@ -145,6 +147,15 @@ static INT_PTR CALLBACK track_dialog(HWND dialog, UINT message, WPARAM wparam, L
     if (message == WM_INITDIALOG) {
         MusicEditor *editor = (MusicEditor *)lparam;
         SetWindowLongPtrW(dialog, DWLP_USER, (LONG_PTR)editor);
+        SetWindowTextW(dialog, L"آهنگ‌های Radio Iran FM");
+        SetDlgItemTextW(dialog, TRACK_LIST_LABEL, L"آهنگ‌های پوشهٔ اصلی");
+        SetDlgItemTextW(dialog, TRACK_TITLE_LABEL, L"نام نمایشی آهنگ");
+        SetDlgItemTextW(dialog, TRACK_PICK, L"افزودن MP3");
+        SetDlgItemTextW(dialog, TRACK_SAVE, L"ذخیرهٔ نام");
+        SetDlgItemTextW(dialog, TRACK_REPLACE, L"جایگزینی فایل");
+        SetDlgItemTextW(dialog, TRACK_FOLDER, L"باز کردن پوشه");
+        SetDlgItemTextW(dialog, IDCANCEL, L"بستن");
+        editor_status(dialog, L"آهنگی را انتخاب کن یا یک فایل MP3 اضافه کن.");
         SendDlgItemMessageW(dialog, TRACK_TITLE, EM_SETLIMITTEXT, 120, 0);
         refresh_tracks(dialog, editor, NULL);
         return TRUE;
