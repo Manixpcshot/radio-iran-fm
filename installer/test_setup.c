@@ -35,10 +35,35 @@ int wmain(void) {
     assert(change_installation(root, FALSE) == OTHER_VERSION);
     assert(change_installation(root, TRUE) == OTHER_VERSION);
     assert(regular_file(target.asi));
-    assert(DeleteFileW(target.asi) && DeleteFileW(song) && DeleteFileW(hook) && DeleteFileW(launcher));
+    assert(DeleteFileW(target.asi));
+    WCHAR previous[MAX_PATH];
+    if (GetEnvironmentVariableW(L"RADIO_TEST_OLD_ASI", previous, MAX_PATH)) {
+        assert(CopyFileW(previous, target.asi, TRUE));
+        assert(change_installation(root, FALSE) == OK);
+        assert(change_installation(root, FALSE) == ALREADY);
+        assert(change_installation(root, TRUE) == OK);
+    }
+
+    WCHAR filename[MAX_PATH], copied[MAX_PATH], renamed[MAX_PATH];
+    assert(save_track(target.music, song, TRUE, L"شب تهران", filename) == TRACK_OK);
+    assert(!wcscmp(filename, L"شب تهران.mp3"));
+    assert(path_join(copied, target.music, filename) && regular_file(copied));
+    assert(save_track(target.music, song, TRUE, L"شب تهران", filename) == TRACK_EXISTS);
+    assert(save_track(target.music, copied, FALSE, L"Title - آهنگ", filename) == TRACK_OK);
+    assert(path_join(renamed, target.music, filename) && regular_file(renamed));
+    assert(!regular_file(copied));
+    assert(save_track(target.music, song, TRUE, L"CON.txt", filename) == TRACK_BAD_NAME);
+    assert(save_track(target.music, song, TRUE, L"../outside", filename) == TRACK_BAD_NAME);
+    HANDLE audio = CreateFileW(song, GENERIC_WRITE, 0, NULL, TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD written = 0;
+    assert(audio != INVALID_HANDLE_VALUE && WriteFile(audio, "test", 4, &written, NULL) && written == 4);
+    assert(CloseHandle(audio));
+    assert(replace_track(target.music, renamed, song));
+    WIN32_FILE_ATTRIBUTE_DATA attrs;
+    assert(GetFileAttributesExW(renamed, GetFileExInfoStandard, &attrs) && attrs.nFileSizeLow == 4);
+    assert(DeleteFileW(renamed) && DeleteFileW(song) && DeleteFileW(hook) && DeleteFileW(launcher));
     assert(RemoveDirectoryW(target.music) && RemoveDirectoryW(target.data));
     assert(RemoveDirectoryW(target.mods) && RemoveDirectoryW(root));
-    puts("Passed: folder validation, payload installation, reinstall, removal, music preservation and foreign-file protection.");
+    puts("Passed: installer safety, Persian track import and rename, duplicate protection, and audio replacement.");
     return 0;
 }
-

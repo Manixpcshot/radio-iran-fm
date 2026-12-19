@@ -1,3 +1,21 @@
+#pragma code_page(65001)
+#include <windows.h>
 101 RCDATA "payload.asi"
 102 BITMAP "backdrop.bmp"
 
+103 DIALOGEX 0, 0, 366, 239
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "آهنگ‌های Radio Iran FM"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "آهنگ‌های پوشهٔ اصلی", -1, 12, 9, 342, 13, SS_RIGHT
+    LISTBOX 301, 12, 24, 342, 94, LBS_NOTIFY | LBS_SORT | WS_VSCROLL | WS_TABSTOP
+    LTEXT "نام نمایشی آهنگ", -1, 12, 123, 342, 13, SS_RIGHT
+    EDITTEXT 302, 12, 139, 342, 18, ES_RIGHT | ES_AUTOHSCROLL
+    PUSHBUTTON "افزودن MP3", 303, 272, 164, 82, 20
+    DEFPUSHBUTTON "ذخیرهٔ نام", 304, 185, 164, 82, 20
+    PUSHBUTTON "جایگزینی فایل", 306, 97, 164, 83, 20
+    PUSHBUTTON "باز کردن پوشه", 305, 12, 164, 80, 20
+    LTEXT "آهنگی را انتخاب کن یا یک فایل MP3 اضافه کن.", 307, 12, 190, 342, 24, SS_RIGHT
+    PUSHBUTTON "بستن", IDCANCEL, 12, 219, 65, 16
+END

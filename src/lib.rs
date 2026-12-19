@@ -7,7 +7,7 @@ mod hook;
 mod media;
 mod mem;
 
-use std::ffi::c_void;
+use std::ffi::{c_void, CString};
 use std::io::Write;
 use std::os::windows::ffi::OsStringExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -46,6 +46,7 @@ struct ViceHook {
     native_init: unsafe extern "C" fn(u64),
     native_push: unsafe extern "C" fn(u64),
     native_call: unsafe extern "C" fn() -> *const u64,
+    notify: Option<unsafe extern "C" fn(*const i8)>,
 }
 
 macro_rules! symbol {
@@ -84,6 +85,8 @@ unsafe fn attach(module: HMODULE) -> BOOL {
         native_init: symbol!(host, "nativeInit", unsafe extern "C" fn(u64)),
         native_push: symbol!(host, "nativePush64", unsafe extern "C" fn(u64)),
         native_call: symbol!(host, "nativeCall", unsafe extern "C" fn() -> *const u64),
+        notify: GetProcAddress(host, c"showNotification".as_ptr().cast())
+            .map(|symbol| std::mem::transmute::<_, unsafe extern "C" fn(*const i8)>(symbol)),
     };
     let mut filename = vec![0u16; 32768];
     let count = GetModuleFileNameW(host, filename.as_mut_ptr(), filename.len() as u32) as usize;
@@ -219,7 +222,10 @@ fn run_radio() {
         log(&format!("Cannot create music folder: {error}"));
         return;
     }
-    let _ = std::fs::write(root.join("radio.log"), b"Radio Iran FM 0.1.0\n");
+    let _ = std::fs::write(
+        root.join("radio.log"),
+        concat!("Radio Iran FM ", env!("CARGO_PKG_VERSION"), "\n"),
+    );
     let game = unsafe { (api.game_base)() };
     if game == 0 || !unsafe { is_game_header(game) } {
         log("Radio disabled: expected the Xbox Series game build 1.0.2.1");
@@ -244,6 +250,7 @@ fn run_radio() {
     let player = media::Player::start(music);
     let mut radio_entity = 0;
     let mut playing = false;
+    let mut shown = None;
     log("Waiting for the in-game radio");
     loop {
         let entity = mem::u64(game + RADIO_ENTITY).unwrap_or(0) as usize;
@@ -268,6 +275,16 @@ fn run_radio() {
             } else {
                 "Left Radio Iran FM"
             });
+        }
+        let title = playing.then(|| player.current_title()).flatten();
+        if title != shown {
+            if let Some(title) = title.as_deref() {
+                log(&format!("Now playing: {title}"));
+                if let (Some(notify), Ok(text)) = (api.notify, CString::new(title)) {
+                    unsafe { notify(text.as_ptr()) };
+                }
+            }
+            shown = title;
         }
         unsafe { (api.script_wait)(100) };
     }
@@ -508,4 +525,3 @@ unsafe fn is_game_header(base: usize) -> bool {
         && u32_at(pe + 8) == GAME_TIMESTAMP
         && u32_at(pe + 24 + 56) == GAME_SIZE_OF_IMAGE
 }
-

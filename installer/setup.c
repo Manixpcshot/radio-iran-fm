@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <wincrypt.h>
 #include <shlobj.h>
 #include <shellapi.h>
 #include <strsafe.h>
@@ -15,6 +16,9 @@
 #define ID_INSTALL 203
 #define ID_REMOVE 204
 #define ID_GUIDE 205
+#ifndef RADIO_DISPLAY_VERSION
+#define RADIO_DISPLAY_VERSION L"0.2.0"
+#endif
 
 static HINSTANCE module;
 static HWND folder_edit;
@@ -115,11 +119,44 @@ static Result inspect_existing(const WCHAR *path, const BYTE *data, DWORD size, 
     return result;
 }
 
+static HANDLE open_previous_release(const WCHAR *path) {
+    // Both binaries for 0.1.0: the GitHub release and the original local build.
+    static const BYTE published[32] = {0x1D,0x1E,0x90,0x9A,0xB9,0xD2,0xF3,0x10,0xCD,0x3B,0x56,0xEF,0x36,0x7C,0xF8,0xFD,0xBE,0x03,0xEA,0xBD,0x61,0xFF,0x36,0x1F,0xF0,0xAF,0xC7,0x6F,0x28,0x04,0x4B,0x67};
+    static const BYTE local[32] = {0x28,0x35,0x93,0x99,0x1B,0x8C,0xB2,0xA4,0xD5,0x21,0x5B,0x51,0xF5,0x4D,0x1F,0x81,0xC2,0x46,0xFB,0xA8,0x9E,0x4C,0xFA,0x68,0xF1,0xAE,0x24,0x09,0xD4,0x95,0x05,0x23};
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (file == INVALID_HANDLE_VALUE) return file;
+    BY_HANDLE_FILE_INFORMATION info;
+    if (GetFileInformationByHandle(file, &info) &&
+        !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && !info.nFileSizeHigh &&
+        (info.nFileSizeLow == 299520 || info.nFileSizeLow == 1964374)) {
+        BYTE *bytes = HeapAlloc(GetProcessHeap(), 0, info.nFileSizeLow);
+        if (bytes) {
+            BYTE digest[32];
+            DWORD read, length = sizeof(digest);
+            BOOL known = ReadFile(file, bytes, info.nFileSizeLow, &read, NULL) &&
+                read == info.nFileSizeLow &&
+                CryptHashCertificate2(L"SHA256", 0, NULL, bytes, read, digest, &length) &&
+                length == sizeof(digest) &&
+                (!memcmp(digest, published, length) || !memcmp(digest, local, length));
+            HeapFree(GetProcessHeap(), 0, bytes);
+            if (known) return file;
+        }
+    }
+    CloseHandle(file);
+    return INVALID_HANDLE_VALUE;
+}
+
 static Result install(const Target *target, const BYTE *data, DWORD size) {
     WCHAR hook[MAX_PATH];
     if (!path_join(hook, target->mods, L"ViceHook.dll") || !regular_file(hook)) return NO_VICEHOOK;
     Result existing = inspect_existing(target->asi, data, size, FALSE);
-    if (existing != MISSING && existing != OK) return existing;
+    if (existing != MISSING && existing != OK && existing != OTHER_VERSION) return existing;
+    if (existing == OTHER_VERSION) {
+        HANDLE previous = open_previous_release(target->asi);
+        if (previous == INVALID_HANDLE_VALUE) return OTHER_VERSION;
+        CloseHandle(previous);
+    }
     if (!ensure_directory(target->data) || !ensure_directory(target->music))
         return file_error(GetLastError());
     if (existing == OK) return ALREADY;
@@ -138,9 +175,19 @@ static Result install(const Target *target, const BYTE *data, DWORD size) {
     } else {
         result = file_error(GetLastError());
     }
-    if (result == OK && !MoveFileExW(temporary, target->asi, MOVEFILE_WRITE_THROUGH)) {
-        DWORD error = GetLastError();
-        result = (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) ? OTHER_VERSION : file_error(error);
+    if (result == OK) {
+        HANDLE previous = existing == OTHER_VERSION ? open_previous_release(target->asi) : INVALID_HANDLE_VALUE;
+        if (existing == OTHER_VERSION && previous == INVALID_HANDLE_VALUE) {
+            result = OTHER_VERSION;
+        } else if (previous != INVALID_HANDLE_VALUE) {
+            CloseHandle(previous);
+            if (!ReplaceFileW(target->asi, temporary, NULL, 0, NULL, NULL))
+                result = file_error(GetLastError());
+        } else if (!MoveFileExW(temporary, target->asi, MOVEFILE_WRITE_THROUGH)) {
+            DWORD error = GetLastError();
+            result = (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS)
+                ? OTHER_VERSION : file_error(error);
+        }
     }
     if (result != OK) DeleteFileW(temporary);
     return result;
@@ -161,7 +208,7 @@ static const WCHAR *result_text(Result result, BOOL remove) {
                            : L"رادیو نصب شد. آهنگ‌ها را در mods\\RadioIranFM\\music بریز.";
     case ALREADY: return L"این نسخه از رادیو قبلاً نصب شده است.";
     case MISSING: return L"فایل مود در پوشهٔ انتخاب‌شده پیدا نشد.";
-    case OTHER_VERSION: return L"فایل موجود با نسخهٔ این نصب‌کننده فرق دارد. برای حذف، از نصب‌کنندهٔ همان نسخه استفاده کن.";
+    case OTHER_VERSION: return L"نسخهٔ فایل موجود شناخته نشد. برای حذف آن از نصب‌کنندهٔ همان نسخه استفاده کن.";
     case INVALID_FOLDER: return L"پوشه‌ای را انتخاب کن که فایل vodka.exe داخل آن است.";
     case NO_VICEHOOK: return L"ViceHook.dll پیدا نشد. ابتدا Vice City Trainer را در همین پوشه نصب کن.";
     case IN_USE: return L"فایل در حال استفاده است. VODKA را ببند و دوباره امتحان کن.";
@@ -170,6 +217,8 @@ static const WCHAR *result_text(Result result, BOOL remove) {
     default: return L"عملیات کامل نشد. دسترسی نوشتن و فضای دیسک را بررسی کن.";
     }
 }
+
+#include "tracks.h"
 
 static void choose_folder(HWND window) {
     BROWSEINFOW picker = {0};
@@ -186,9 +235,9 @@ static void choose_folder(HWND window) {
 static void guide(HWND window) {
     MessageBoxW(window,
         L"۱. VODKA را ببند و پوشه‌ای را انتخاب کن که vodka.exe و ترینر در آن نصب شده‌اند.\n\n"
-        L"۲. «نصب مود» را بزن و فایل‌های MP3 را در پوشهٔ زیر بریز.\n"
+        L"۲. «نصب مود» را بزن. برای افزودن و نام‌گذاری MP3 از «آهنگ‌ها» استفاده کن یا فایل‌ها را در پوشهٔ زیر بریز.\n"
         L"\x200e mods\\RadioIranFM\\music \x200e\n\n"
-        L"۳. بازی را باز کن. در Story Mode سوار ماشین شو و از چرخ رادیو Radio Iran FM را انتخاب کن.\n\n"
+        L"۳. بازی را باز کن. در Story Mode سوار ماشین شو و از چرخ رادیو Radio Iran FM را انتخاب کن. نام آهنگ کنار صفحه نشان داده می‌شود.\n\n"
         L"برای به‌روزرسانی فهرست آهنگ‌ها بازی را دوباره اجرا کن. دکمهٔ «حذف مود» فقط پلاگین رادیو را حذف می‌کند.",
         L"راهنمای Radio Iran FM", MB_OK | MB_ICONINFORMATION | MB_RIGHT | MB_RTLREADING);
 }
@@ -223,7 +272,7 @@ static void paint_window(HWND window) {
     filled(dc, &line, RGB(228, 87, 130));
     RECT title = {34, 85, 440, 153}, subtitle = {36, 152, 540, 184};
     paint_text(dc, title_font, RGB(255, 242, 249), title, L"Radio Iran FM", DT_LEFT | DT_SINGLELINE);
-    paint_text(dc, subtitle_font, RGB(252, 166, 202), subtitle, L"GTA VI  /  VODKA  /  0.1.0", DT_LEFT | DT_SINGLELINE);
+    paint_text(dc, subtitle_font, RGB(252, 166, 202), subtitle, L"GTA VI  /  VODKA  /  " RADIO_DISPLAY_VERSION, DT_LEFT | DT_SINGLELINE);
     RECT label = {30, 294, 730, 318}, details = {30, 443, 730, 492};
     paint_text(dc, body_font, RGB(239, 237, 247), label, L"پوشهٔ نصب VODKA", DT_RIGHT | DT_RTLREADING);
     paint_text(dc, body_font, RGB(198, 202, 222), details, status, DT_RIGHT | DT_RTLREADING | DT_WORDBREAK);
@@ -261,9 +310,10 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
         SendMessageW(folder_edit, WM_SETFONT, (WPARAM)body_font, TRUE);
         SendMessageW(folder_edit, EM_SETLIMITTEXT, MAX_PATH - 1, 0);
         button(window, ID_BROWSE, L"انتخاب پوشه", 30, 320, 114, 34);
-        button(window, ID_INSTALL, L"نصب مود", 507, 372, 223, 50);
-        button(window, ID_REMOVE, L"حذف مود", 268, 372, 223, 50);
-        button(window, ID_GUIDE, L"راهنما", 30, 372, 222, 50);
+        button(window, ID_INSTALL, L"نصب مود", 567, 372, 163, 50);
+        button(window, ID_TRACKS, L"آهنگ‌ها", 388, 372, 163, 50);
+        button(window, ID_REMOVE, L"حذف مود", 209, 372, 163, 50);
+        button(window, ID_GUIDE, L"راهنما", 30, 372, 163, 50);
         return 0;
     case WM_DRAWITEM:
         draw_button((const DRAWITEMSTRUCT *)lparam);
@@ -273,6 +323,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
         switch (LOWORD(wparam)) {
         case ID_BROWSE: choose_folder(window); return 0;
         case ID_GUIDE: guide(window); return 0;
+        case ID_TRACKS: manage_tracks(window); return 0;
         case ID_INSTALL:
         case ID_REMOVE: {
             WCHAR folder[MAX_PATH];
@@ -333,4 +384,3 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int s
     if (SUCCEEDED(com)) CoUninitialize();
     return result;
 }
-

@@ -6,6 +6,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$versionLine = Select-String -LiteralPath (Join-Path $root 'Cargo.toml') -Pattern '^version = "(\d+\.\d+\.\d+)"$' | Select-Object -First 1
+if (-not $versionLine) { throw 'Could not read the package version.' }
+$version = $versionLine.Matches[0].Groups[1].Value
 $compilerBin = (Resolve-Path -LiteralPath $CompilerBin).Path
 $cc = Join-Path $compilerBin 'x86_64-w64-mingw32-clang.exe'
 $windres = Join-Path $compilerBin 'x86_64-w64-mingw32-windres.exe'
@@ -38,8 +41,8 @@ try {
     & $windres -i setup.rc -o setup-resource.o -O coff
     if ($LASTEXITCODE) { throw 'Installer resource compilation failed.' }
     $flags = @('-std=c17', '-DUNICODE', '-D_UNICODE', '-D_WIN32_WINNT=0x0601', '-municode', '-Wall', '-Wextra', '-O2')
-    $libs = @('-lgdi32', '-luser32', '-lshell32', '-lole32')
-    $setup = Join-Path $output 'Radio-Iran-FM-Setup-0.1.0.exe'
+    $libs = @('-lgdi32', '-luser32', '-lshell32', '-lole32', '-lcomdlg32', '-lcrypt32')
+    $setup = Join-Path $output "Radio-Iran-FM-Setup-$version.exe"
     & $cc @flags -mwindows (Join-Path $PSScriptRoot 'setup.c') setup-resource.o @libs -o $setup
     if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
     if ($Test) {
@@ -53,4 +56,3 @@ try {
     $env:PATH = $originalPath
     Pop-Location
 }
-

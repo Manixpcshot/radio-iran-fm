@@ -4,6 +4,8 @@ Radio Iran FM is a standalone ViceHook plugin for GTA VI offline Story Mode on V
 
 Download the Windows x64 setup from [Releases](https://github.com/Manixpcshot/radio-iran-fm/releases). The setup uses your existing ViceHook installation, can remove the version it installs, and leaves the music folder available for a reinstall.
 
+The setup's Tracks dialog imports an MP3 under a custom title, renames existing tracks, and can replace a selection's audio while preserving its name. The filename stem is the display title, including Persian characters. The current title is logged and shown briefly through ViceHook when you tune in or the track changes.
+
 The plugin has loaded alongside Vice City Trainer 0.10.14 on VODKA, and Windows MP3 playback and pause passed a standalone test. The test game did not enter Story Mode, including with native mods disabled. The in-game wheel and playback still need a live Story Mode check.
 
 ## Build
@@ -18,7 +20,7 @@ To build the C installer, use PowerShell 7 with LLVM-MinGW or w64devkit installe
 
     pwsh -File installer/build.ps1 -CompilerBin C:\path\to\llvm-mingw\bin -Test
 
-The installer is written to `dist\Radio-Iran-FM-Setup-0.1.0.exe`.
+The installer is written to `dist\Radio-Iran-FM-Setup-<version>.exe`.
 
 Run `cargo test --locked` to test recursive discovery and Persian filenames. For the playback test, set `RADIO_IRAN_TEST_MUSIC` to an absolute path of a directory containing a valid MP3, then run `cargo test --locked -- --include-ignored`.
 
@@ -29,4 +31,3 @@ The plugin registers a script through ViceHook and uses Windows MediaPlayer for 
 The station and wheel integration derive from [Cosatal/Own-Radio](https://github.com/Cosatal/Own-Radio/tree/9c85581cd4df63e6d3734b4fb4342b800669c4d1), which credits TrustNo1 and Darner's contributors for the call hook. Radio Iran FM 0.1.0 adapts that integration for ViceHook, adds the Radio Iran FM label, and uses a dedicated MP3 directory and local playlist.
 
 Distributed under GPL-3.0-or-later. See [LICENSE](LICENSE).
-
